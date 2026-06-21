@@ -26,3 +26,6 @@
 2026/06/21 14:59:56 listen tcp 127.0.0.1:3417: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
 2026/06/21 15:00:35 Serving static files from: D:\project\work\work-r\rw-stagerent-0-1代码生成-5\rw-stagerent-0-1代码生成-5\frontend
 2026/06/21 15:00:35 stage-rent listening on http://127.0.0.1:3417
+2026/06/21 15:20:33 stage-rent listening on http://127.0.0.1:3417
+2026/06/21 15:20:33 listen tcp 127.0.0.1:3417: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026/06/21 15:21:06 stage-rent listening on http://127.0.0.1:3417

@@ -139,21 +139,30 @@ async function createOrder(event) {
 
   state.pendingOrder = { form: event.currentTarget, data: orderData };
 
-  const conflictResult = await request("/api/orders/check-conflicts", {
-    method: "POST",
-    body: JSON.stringify({
-      startDate: orderData.startDate,
-      endDate: orderData.endDate,
-      lines: orderData.lines,
-    }),
-  });
+  try {
+    const conflictResult = await request("/api/orders/check-conflicts", {
+      method: "POST",
+      body: JSON.stringify({
+        startDate: orderData.startDate,
+        endDate: orderData.endDate,
+        lines: orderData.lines,
+      }),
+    });
 
-  if (conflictResult.hasConflicts) {
-    showConflictModal(conflictResult.conflicts);
-  } else {
-    await submitOrder(orderData, false);
-    event.currentTarget.reset();
-    loadOverview();
+    if (conflictResult.hasConflicts) {
+      showConflictModal(conflictResult.conflicts);
+    } else {
+      await submitOrder(orderData, false);
+      event.currentTarget.reset();
+      loadOverview();
+    }
+  } catch (err) {
+    if (err.status === 409 && err.conflicts) {
+      if (!state.pendingOrder || !state.pendingOrder.form) {
+        state.pendingOrder = { form: event.currentTarget, data: orderData };
+      }
+      showConflictModal(err.conflicts);
+    }
   }
 }
 
@@ -183,24 +192,40 @@ function hideConflictModal() {
 async function submitWithConflictConfirmed() {
   if (!state.pendingOrder) return;
   document.getElementById("conflictModal").hidden = true;
-  await submitOrder(state.pendingOrder.data, true);
-  state.pendingOrder.form.reset();
-  state.pendingOrder = null;
-  loadOverview();
+  try {
+    await submitOrder(state.pendingOrder.data, true);
+    state.pendingOrder.form.reset();
+    state.pendingOrder = null;
+    loadOverview();
+  } catch (err) {
+    if (err.status === 409 && err.conflicts) {
+      showConflictModal(err.conflicts);
+    }
+  }
 }
 
 async function submitOrder(orderData, conflictConfirmed) {
-  await request("/api/orders", {
-    method: "POST",
-    body: JSON.stringify({
-      ...orderData,
-      conflictConfirmed,
-    }),
-  });
-  if (conflictConfirmed) {
-    toast("订单已创建，已记录设备时段冲突确认。");
-  } else {
-    toast("订单已创建，刷新后仍会保留。");
+  try {
+    await request("/api/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        ...orderData,
+        conflictConfirmed,
+      }),
+    });
+    if (conflictConfirmed) {
+      toast("订单已创建，已记录设备时段冲突确认。");
+    } else {
+      toast("订单已创建，刷新后仍会保留。");
+    }
+  } catch (err) {
+    if (err.status === 409 && err.conflicts) {
+      if (!state.pendingOrder || !state.pendingOrder.data) {
+        state.pendingOrder = { data: orderData };
+      }
+      showConflictModal(err.conflicts);
+    }
+    throw err;
   }
 }
 
@@ -250,6 +275,12 @@ async function request(url, options = {}) {
   });
   const data = await response.json();
   if (!response.ok) {
+    if (response.status === 409 && data.conflicts) {
+      const err = new Error(data.error || "存在设备时段冲突");
+      err.conflicts = data.conflicts;
+      err.status = 409;
+      throw err;
+    }
     toast(data.error || "请求失败");
     throw new Error(data.error || "request failed");
   }

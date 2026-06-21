@@ -129,6 +129,15 @@ type ConflictCheckResponse struct {
 	Conflicts    []EquipmentConflict `json:"conflicts"`
 }
 
+type ConflictError struct {
+	Message   string              `json:"error"`
+	Conflicts []EquipmentConflict `json:"conflicts"`
+}
+
+func (e *ConflictError) Error() string {
+	return e.Message
+}
+
 type ReturnRequest struct {
 	DamagedItems []EquipmentLine `json:"damagedItems"`
 	ActualReturn string          `json:"actualReturn"`
@@ -289,6 +298,13 @@ func (a *App) handleOrders(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	order, err := a.createOrderLocked(req)
 	if err != nil {
+		var conflictErr *ConflictError
+		if errors.As(err, &conflictErr) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(conflictErr)
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -466,9 +482,22 @@ func (a *App) createOrderLocked(req CreateOrderRequest) (Order, error) {
 			return Order{}, fmt.Errorf("%s 可用库存不足", eq.Name)
 		}
 	}
+
+	conflictResult := a.checkConflictsLocked(ConflictCheckRequest{
+		StartDate: req.StartDate,
+		EndDate:   req.EndDate,
+		Lines:     req.Lines,
+	})
+	if conflictResult.HasConflicts && !req.ConflictConfirmed {
+		return Order{}, &ConflictError{
+			Message:   "存在设备时段冲突，请确认后再提交",
+			Conflicts: conflictResult.Conflicts,
+		}
+	}
+
 	now := time.Now().Format(time.RFC3339)
 	events := []Event{{At: now, Action: "创建订单", Note: "订单待出库，库存尚未扣减"}}
-	if req.ConflictConfirmed {
+	if conflictResult.HasConflicts && req.ConflictConfirmed {
 		events = append(events, Event{At: now, Action: "创建订单", Note: "已确认设备时段冲突"})
 	}
 	order := Order{
