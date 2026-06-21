@@ -1,0 +1,130 @@
+{
+  "nextId": 3,
+  "inventory": [
+    {
+      "id": "truss-01",
+      "name": "铝合金灯架套装",
+      "stock": 18,
+      "available": 16,
+      "dailyRate": 320,
+      "replacementFee": 1800
+    },
+    {
+      "id": "beam-01",
+      "name": "光束灯",
+      "stock": 30,
+      "available": 26,
+      "dailyRate": 180,
+      "replacementFee": 2600
+    },
+    {
+      "id": "audio-01",
+      "name": "线阵音响",
+      "stock": 12,
+      "available": 10,
+      "dailyRate": 450,
+      "replacementFee": 5200
+    },
+    {
+      "id": "led-01",
+      "name": "LED 屏模块",
+      "stock": 60,
+      "available": 52,
+      "dailyRate": 90,
+      "replacementFee": 900
+    }
+  ],
+  "orders": [
+    {
+      "id": "SR-0001",
+      "clientName": "青橙会展",
+      "eventName": "新品发布会",
+      "startDate": "2026-06-22",
+      "endDate": "2026-06-24",
+      "status": "outbound",
+      "deposit": 6000,
+      "transportFee": 800,
+      "setupFee": 1500,
+      "discount": 300,
+      "lines": [
+        {
+          "equipmentId": "truss-01",
+          "quantity": 2
+        },
+        {
+          "equipmentId": "beam-01",
+          "quantity": 4
+        }
+      ],
+      "charges": null,
+      "damageFee": 0,
+      "overdueFee": 0,
+      "refundAmount": 0,
+      "payableAmount": 0,
+      "cancelFee": 0,
+      "settlementNote": "",
+      "events": [
+        {
+          "at": "2026-06-21T14:19:50+08:00",
+          "action": "创建订单",
+          "note": "客户已支付押金"
+        },
+        {
+          "at": "2026-06-21T14:19:50+08:00",
+          "action": "确认出库",
+          "note": "设备已锁定库存"
+        }
+      ],
+      "createdAt": "2026-06-21T14:19:50+08:00",
+      "updatedAt": "2026-06-21T14:19:50+08:00"
+    },
+    {
+      "id": "SR-0002",
+      "clientName": "南桥剧场",
+      "eventName": "小剧场巡演",
+      "startDate": "2026-06-17",
+      "endDate": "2026-06-19",
+      "status": "returned",
+      "deposit": 9000,
+      "transportFee": 1200,
+      "setupFee": 2600,
+      "discount": 0,
+      "lines": [
+        {
+          "equipmentId": "audio-01",
+          "quantity": 2
+        },
+        {
+          "equipmentId": "led-01",
+          "quantity": 8
+        }
+      ],
+      "charges": null,
+      "damageFee": 900,
+      "overdueFee": 0,
+      "refundAmount": 0,
+      "payableAmount": 0,
+      "cancelFee": 0,
+      "settlementNote": "",
+      "events": [
+        {
+          "at": "2026-06-21T14:19:50+08:00",
+          "action": "创建订单",
+          "note": "巡演设备租赁"
+        },
+        {
+          "at": "2026-06-21T14:19:50+08:00",
+          "action": "确认出库",
+          "note": "现场已签收"
+        },
+        {
+          "at": "2026-06-21T14:19:50+08:00",
+          "action": "归还登记",
+          "note": "1 块 LED 屏模块破损"
+        }
+      ],
+      "createdAt": "2026-06-21T14:19:50+08:00",
+      "updatedAt": "2026-06-21T14:19:50+08:00"
+    }
+  ]
+}
