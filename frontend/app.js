@@ -2,6 +2,7 @@ const state = {
   inventory: [],
   orders: [],
   dashboard: {},
+  pendingOrder: null,
 };
 
 const statusText = {
@@ -18,11 +19,20 @@ document.addEventListener("DOMContentLoaded", () => {
   const start = new Date();
   const end = new Date();
   end.setDate(end.getDate() + 2);
-  document.querySelector("[name=startDate]").valueAsDate = start;
-  document.querySelector("[name=endDate]").valueAsDate = end;
-  document.getElementById("refreshBtn").addEventListener("click", loadOverview);
-  document.getElementById("statusFilter").addEventListener("change", renderOrders);
-  document.getElementById("orderForm").addEventListener("submit", createOrder);
+  const startInput = document.querySelector("[name=startDate]");
+  const endInput = document.querySelector("[name=endDate]");
+  if (startInput) startInput.valueAsDate = start;
+  if (endInput) endInput.valueAsDate = end;
+  const refreshBtn = document.getElementById("refreshBtn");
+  if (refreshBtn) refreshBtn.addEventListener("click", loadOverview);
+  const statusFilter = document.getElementById("statusFilter");
+  if (statusFilter) statusFilter.addEventListener("change", renderOrders);
+  const orderForm = document.getElementById("orderForm");
+  if (orderForm) orderForm.addEventListener("submit", createOrder);
+  const cancelBtn = document.getElementById("cancelConflictBtn");
+  if (cancelBtn) cancelBtn.addEventListener("click", hideConflictModal);
+  const confirmBtn = document.getElementById("confirmConflictBtn");
+  if (confirmBtn) confirmBtn.addEventListener("click", submitWithConflictConfirmed);
   loadOverview();
 });
 
@@ -114,23 +124,84 @@ async function createOrder(event) {
   const lines = [...document.querySelectorAll("[data-equipment]")]
     .map(input => ({ equipmentId: input.dataset.equipment, quantity: Number(input.value) }))
     .filter(line => line.quantity > 0);
+
+  const orderData = {
+    clientName: form.get("clientName"),
+    eventName: form.get("eventName"),
+    startDate: form.get("startDate"),
+    endDate: form.get("endDate"),
+    deposit: Number(form.get("deposit")),
+    transportFee: Number(form.get("transportFee")),
+    setupFee: Number(form.get("setupFee")),
+    discount: Number(form.get("discount")),
+    lines,
+  };
+
+  state.pendingOrder = { form: event.currentTarget, data: orderData };
+
+  const conflictResult = await request("/api/orders/check-conflicts", {
+    method: "POST",
+    body: JSON.stringify({
+      startDate: orderData.startDate,
+      endDate: orderData.endDate,
+      lines: orderData.lines,
+    }),
+  });
+
+  if (conflictResult.hasConflicts) {
+    showConflictModal(conflictResult.conflicts);
+  } else {
+    await submitOrder(orderData, false);
+    event.currentTarget.reset();
+    loadOverview();
+  }
+}
+
+function showConflictModal(conflicts) {
+  const listHtml = conflicts.map(conflict => {
+    const ordersHtml = conflict.conflictOrders.map(order =>
+      `<li>${order.orderId}｜${order.startDate} 至 ${order.endDate}</li>`
+    ).join("");
+    return `
+      <div class="conflict-item">
+        <strong>${conflict.equipmentName}</strong>
+        <small>设备编号：${conflict.equipmentId}</small>
+        <small>冲突数量：${conflict.conflictingQty} 台</small>
+        <ul class="conflict-orders">${ordersHtml}</ul>
+      </div>
+    `;
+  }).join("");
+  document.getElementById("conflictList").innerHTML = listHtml;
+  document.getElementById("conflictModal").hidden = false;
+}
+
+function hideConflictModal() {
+  document.getElementById("conflictModal").hidden = true;
+  state.pendingOrder = null;
+}
+
+async function submitWithConflictConfirmed() {
+  if (!state.pendingOrder) return;
+  document.getElementById("conflictModal").hidden = true;
+  await submitOrder(state.pendingOrder.data, true);
+  state.pendingOrder.form.reset();
+  state.pendingOrder = null;
+  loadOverview();
+}
+
+async function submitOrder(orderData, conflictConfirmed) {
   await request("/api/orders", {
     method: "POST",
     body: JSON.stringify({
-      clientName: form.get("clientName"),
-      eventName: form.get("eventName"),
-      startDate: form.get("startDate"),
-      endDate: form.get("endDate"),
-      deposit: Number(form.get("deposit")),
-      transportFee: Number(form.get("transportFee")),
-      setupFee: Number(form.get("setupFee")),
-      discount: Number(form.get("discount")),
-      lines,
+      ...orderData,
+      conflictConfirmed,
     }),
   });
-  toast("订单已创建，刷新后仍会保留。");
-  event.currentTarget.reset();
-  loadOverview();
+  if (conflictConfirmed) {
+    toast("订单已创建，已记录设备时段冲突确认。");
+  } else {
+    toast("订单已创建，刷新后仍会保留。");
+  }
 }
 
 async function outbound(id) {

@@ -93,15 +93,40 @@ type App struct {
 }
 
 type CreateOrderRequest struct {
-	ClientName   string          `json:"clientName"`
-	EventName    string          `json:"eventName"`
-	StartDate    string          `json:"startDate"`
-	EndDate      string          `json:"endDate"`
-	Deposit      float64         `json:"deposit"`
-	TransportFee float64         `json:"transportFee"`
-	SetupFee     float64         `json:"setupFee"`
-	Discount     float64         `json:"discount"`
-	Lines        []EquipmentLine `json:"lines"`
+	ClientName        string          `json:"clientName"`
+	EventName         string          `json:"eventName"`
+	StartDate         string          `json:"startDate"`
+	EndDate           string          `json:"endDate"`
+	Deposit           float64         `json:"deposit"`
+	TransportFee      float64         `json:"transportFee"`
+	SetupFee          float64         `json:"setupFee"`
+	Discount          float64         `json:"discount"`
+	Lines             []EquipmentLine `json:"lines"`
+	ConflictConfirmed bool            `json:"conflictConfirmed"`
+}
+
+type ConflictCheckRequest struct {
+	StartDate string          `json:"startDate"`
+	EndDate   string          `json:"endDate"`
+	Lines     []EquipmentLine `json:"lines"`
+}
+
+type ConflictOrder struct {
+	OrderID   string `json:"orderId"`
+	StartDate string `json:"startDate"`
+	EndDate   string `json:"endDate"`
+}
+
+type EquipmentConflict struct {
+	EquipmentID    string          `json:"equipmentId"`
+	EquipmentName  string          `json:"equipmentName"`
+	ConflictingQty int             `json:"conflictingQty"`
+	ConflictOrders []ConflictOrder `json:"conflictOrders"`
+}
+
+type ConflictCheckResponse struct {
+	HasConflicts bool                `json:"hasConflicts"`
+	Conflicts    []EquipmentConflict `json:"conflicts"`
 }
 
 type ReturnRequest struct {
@@ -140,6 +165,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/overview", app.handleOverview)
+	mux.HandleFunc("/api/orders/check-conflicts", app.handleCheckConflicts)
 	mux.HandleFunc("/api/orders", app.handleOrders)
 	mux.HandleFunc("/api/orders/", app.handleOrderAction)
 	mux.Handle("/", http.FileServer(http.Dir(filepath.Join(baseDir, "..", "frontend"))))
@@ -269,6 +295,30 @@ func (a *App) handleOrders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, order)
 }
 
+func (a *App) handleCheckConflicts(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "只支持 POST")
+		return
+	}
+	var req ConflictCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求格式不正确")
+		return
+	}
+	if _, err := rentalDays(req.StartDate, req.EndDate); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(req.Lines) == 0 {
+		writeJSON(w, ConflictCheckResponse{HasConflicts: false, Conflicts: nil})
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	result := a.checkConflictsLocked(req)
+	writeJSON(w, result)
+}
+
 func (a *App) handleOrderAction(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/orders/"), "/")
 	if len(parts) != 2 {
@@ -319,6 +369,78 @@ func (a *App) handleOrderAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, a.data.Orders[index])
 }
 
+func (a *App) checkConflictsLocked(req ConflictCheckRequest) ConflictCheckResponse {
+	newStart, _ := time.Parse("2006-01-02", req.StartDate)
+	newEnd, _ := time.Parse("2006-01-02", req.EndDate)
+
+	conflictsMap := make(map[string]*EquipmentConflict)
+	for _, line := range req.Lines {
+		if line.Quantity <= 0 {
+			continue
+		}
+		eq := a.findEquipmentLocked(line.EquipmentID)
+		if eq == nil {
+			continue
+		}
+		conflictsMap[line.EquipmentID] = &EquipmentConflict{
+			EquipmentID:    eq.ID,
+			EquipmentName:  eq.Name,
+			ConflictingQty: 0,
+			ConflictOrders: []ConflictOrder{},
+		}
+	}
+
+	seenOrderEquip := make(map[string]map[string]bool)
+
+	for _, order := range a.data.Orders {
+		if order.Status != StatusReserved && order.Status != StatusOutbound {
+			continue
+		}
+		existStart, err1 := time.Parse("2006-01-02", order.StartDate)
+		existEnd, err2 := time.Parse("2006-01-02", order.EndDate)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		if newStart.After(existEnd) || newEnd.Before(existStart) {
+			continue
+		}
+		for _, orderLine := range order.Lines {
+			ec, ok := conflictsMap[orderLine.EquipmentID]
+			if !ok {
+				continue
+			}
+			if seenOrderEquip[orderLine.EquipmentID] == nil {
+				seenOrderEquip[orderLine.EquipmentID] = make(map[string]bool)
+			}
+			if !seenOrderEquip[orderLine.EquipmentID][order.ID] {
+				ec.ConflictOrders = append(ec.ConflictOrders, ConflictOrder{
+					OrderID:   order.ID,
+					StartDate: order.StartDate,
+					EndDate:   order.EndDate,
+				})
+				seenOrderEquip[orderLine.EquipmentID][order.ID] = true
+			}
+			ec.ConflictingQty += orderLine.Quantity
+		}
+	}
+
+	var conflicts []EquipmentConflict
+	for _, ec := range conflictsMap {
+		if len(ec.ConflictOrders) > 0 {
+			conflicts = append(conflicts, *ec)
+		}
+	}
+
+	sort.Slice(conflicts, func(i, j int) bool {
+		return conflicts[i].EquipmentID < conflicts[j].EquipmentID
+	})
+
+	return ConflictCheckResponse{
+		HasConflicts: len(conflicts) > 0,
+		Conflicts:    conflicts,
+	}
+}
+
 func (a *App) createOrderLocked(req CreateOrderRequest) (Order, error) {
 	if strings.TrimSpace(req.ClientName) == "" || strings.TrimSpace(req.EventName) == "" {
 		return Order{}, errors.New("客户和活动名称不能为空")
@@ -345,11 +467,15 @@ func (a *App) createOrderLocked(req CreateOrderRequest) (Order, error) {
 		}
 	}
 	now := time.Now().Format(time.RFC3339)
+	events := []Event{{At: now, Action: "创建订单", Note: "订单待出库，库存尚未扣减"}}
+	if req.ConflictConfirmed {
+		events = append(events, Event{At: now, Action: "创建订单", Note: "已确认设备时段冲突"})
+	}
 	order := Order{
 		ID: fmt.Sprintf("SR-%04d", a.data.NextID), ClientName: strings.TrimSpace(req.ClientName), EventName: strings.TrimSpace(req.EventName),
 		StartDate: req.StartDate, EndDate: req.EndDate, Status: StatusReserved, Deposit: round(req.Deposit), TransportFee: round(req.TransportFee),
 		SetupFee: round(req.SetupFee), Discount: round(req.Discount), Lines: normalizeLines(req.Lines), CreatedAt: now, UpdatedAt: now,
-		Events: []Event{{At: now, Action: "创建订单", Note: "订单待出库，库存尚未扣减"}},
+		Events: events,
 	}
 	a.data.NextID++
 	a.recalculateOrderLocked(&order)

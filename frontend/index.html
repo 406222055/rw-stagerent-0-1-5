@@ -57,6 +57,24 @@
   </main>
 
   <div id="toast" class="toast" hidden></div>
+
+  <div id="conflictModal" class="modal" hidden>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>⚠️ 设备时段冲突提示</h3>
+      </div>
+      <div class="modal-body">
+        <p>以下设备在选定租期内与现有订单存在时段重叠：</p>
+        <div id="conflictList" class="conflict-list"></div>
+        <p class="conflict-warning">冲突仅作提示，确认后仍可继续提交订单。</p>
+      </div>
+      <div class="modal-footer">
+        <button id="cancelConflictBtn" class="secondary">取消</button>
+        <button id="confirmConflictBtn" class="primary">确认并提交</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./app.js"></script>
 </body>
 </html>
